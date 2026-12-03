@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Lead data goes through the `LeadRepository` interface in src/lib/leads/repository.ts; the browser adapter is temporary — replace it with a database adapter, not by touching UI. Why: keeps the UI independent of storage.
+- Lead field names mirror future table columns (snake_case) in src/lib/leads/types.ts. Why: 1:1 mapping when the database is connected.
+- The inbox PIN gate in src/lib/leads/pin.ts is client-only and must move server-side with the database. Why: a browser PIN is not real security.

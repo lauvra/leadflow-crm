@@ -248,6 +248,75 @@ Be objective. Never invent information.`
       // The lead remains saved even if AI scoring fails.
     }
 
+        // 4. Send Telegram notification.
+    // Telegram failure must never prevent lead submission.
+    try {
+      const botToken = process.env["TELEGRAM_BOT_TOKEN"];
+      const chatId = process.env["TELEGRAM_CHAT_ID"];
+
+      if (!botToken || !chatId) {
+        throw new Error("Telegram secrets are missing");
+      }
+
+      // Get the latest AI rating, if scoring succeeded.
+      const db = await admin();
+
+      const { data: savedLead } = await db
+        .from("leads")
+        .select("ai_score, ai_reason")
+        .eq("id", leadId)
+        .single();
+
+      const rating = savedLead?.ai_score
+        ? savedLead.ai_score.toUpperCase()
+        : "Pending";
+
+      const reason = savedLead?.ai_reason || "AI assessment unavailable";
+
+      const message = [
+        "🚀 NEW LEAD — LeadFlow",
+        "",
+        `👤 Name: ${data.name}`,
+        `🏢 Company: ${data.company}`,
+        `📞 Phone: ${data.phone}`,
+        `✉️ Email: ${data.email}`,
+        `🏭 Industry: ${data.industry}`,
+        `💶 Monthly revenue: ${data.monthly_revenue}`,
+        "",
+        `🔥 AI rating: ${rating}`,
+        `💡 AI assessment: ${reason}`,
+        "",
+        `🎯 Goals: ${data.goals}`,
+      ].join("\n");
+
+      const telegramResponse = await fetch(
+        `https://api.telegram.org/bot${botToken}/sendMessage`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: message,
+            disable_web_page_preview: true,
+          }),
+        }
+      );
+
+      const telegramResult = await telegramResponse.json();
+
+      if (!telegramResponse.ok || !telegramResult.ok) {
+        throw new Error("Telegram notification could not be sent");
+      }
+
+      console.log("Telegram notification sent for lead:", leadId);
+
+    } catch (telegramError) {
+      console.error("Telegram notification failed:", telegramError);
+      // The lead remains saved even if Telegram fails.
+    }
+
     return { ok: true, id: leadId };
   });
 

@@ -383,3 +383,28 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
 
     return { ok: true };
   });
+// DELETE LEAD
+export const deleteLead = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    z.object({
+      pin: pinSchema,
+      id: z.string().uuid(),
+    }).parse(d)
+  )
+  .handler(async ({ data }) => {
+    checkPin(data.pin);
+
+    const db = await admin();
+
+    const { error } = await db
+      .from("leads")
+      .delete()
+      .eq("id", data.id);
+
+    if (error) {
+      console.error("deleteLead", error);
+      throw new Error("Could not delete lead");
+    }
+
+    return { ok: true };
+  });

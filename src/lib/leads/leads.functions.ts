@@ -1,3 +1,4 @@
+
 import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -5,43 +6,63 @@ import { leadSchema } from "./schema";
 import { LEAD_STATUSES, type Lead } from "./types";
 
 const pinSchema = z.string().regex(/^\d{4}$/);
-const LEAD_COLUMNS = "id,name,phone,email,company,industry,monthly_revenue,goals,ai_score,ai_reason,ai_conversation_starter,status,created_at";
+
+const LEAD_COLUMNS =
+  "id,name,phone,email,company,industry,monthly_revenue,goals,ai_score,ai_reason,ai_conversation_starter,status,created_at";
 
 function checkPin(pin: string) {
   const expected = process.env["INBOX_PIN"];
-  if (!expected || pin !== expected) throw new Error("Invalid PIN");
+
+  if (!expected || pin !== expected) {
+    throw new Error("Invalid PIN");
+  }
 }
 
 /** Service-role client: only after the PIN is verified. */
 async function admin() {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { supabaseAdmin } = await import(
+    "@/integrations/supabase/client.server"
+  );
+
   return supabaseAdmin;
 }
 
-/** Publishable-key client: visitors may only insert (RLS insert-only policy). */
+/** Publishable-key client: visitors may only insert. */
 function publicClient() {
   const key = process.env["SUPABASE_PUBLISHABLE_KEY"]!;
+
   return createClient(process.env["SUPABASE_URL"]!, key, {
-    auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
+    auth: {
+      storage: undefined,
+      persistSession: false,
+      autoRefreshToken: false,
+    },
     global: {
       fetch: (input, init) => {
         const h = new Headers(init?.headers);
-        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
+
+        if (
+          key.startsWith("sb_") &&
+          h.get("Authorization") === `Bearer ${key}`
+        ) {
+          h.delete("Authorization");
+        }
+
         h.set("apikey", key);
+
         return fetch(input, { ...init, headers: h });
       },
     },
   });
 }
-  
+
+// CREATE LEAD + AI SCORING
 export const createLead = createServerFn({ method: "POST" })
   .inputValidator((d) => leadSchema.parse(d))
   .handler(async ({ data }) => {
-    // Generate the ID ourselves so we can update this exact lead
-    // without granting public users permission to read records.
     const leadId = crypto.randomUUID();
 
-    // 1. Save the lead FIRST.
+    // 1. Save lead first. The lead is preserved even if AI fails.
     const { error } = await publicClient()
       .from("leads")
       .insert({ ...data, id: leadId });
@@ -51,8 +72,7 @@ export const createLead = createServerFn({ method: "POST" })
       throw new Error("Could not save lead");
     }
 
-    // 2. Attempt AI scoring. A Gemini failure must never
-    // prevent the lead from being saved.
+    // 2. Ask Gemini to score the lead.
     try {
       const apiKey = process.env["GEMINI_API_KEY"];
 
@@ -60,18 +80,10 @@ export const createLead = createServerFn({ method: "POST" })
         throw new Error("GEMINI_API_KEY is missing");
       }
 
-      const response = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify({
-            systemInstruction: {
-              parts: [{
-                text: `You are a B2B sales lead qualification assistant.
+      const requestBody = JSON.stringify({
+        systemInstruction: {
+          parts: [{
+            text: `You are a B2B sales lead qualification assistant.
 Evaluate business leads based on buying intent, business potential,
 clarity of goals and urgency. Do not judge only by revenue.
 
@@ -85,44 +97,106 @@ WARM: Relevant needs and potential, but readiness is uncertain.
 COLD: Unclear goals, low buying intent or limited immediate potential.
 
 Be objective. Never invent information.`
-              }]
+          }]
+        },
+        contents: [{
+          parts: [{
+            text: JSON.stringify({
+              name: data.name,
+              company: data.company,
+              industry: data.industry,
+              monthly_revenue: data.monthly_revenue,
+              goals: data.goals,
+            })
+          }]
+        }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              score: {
+                type: "STRING",
+                enum: ["hot", "warm", "cold"]
+              },
+              reason: { type: "STRING" },
+              conversation_starter: { type: "STRING" }
             },
-            contents: [{
-              parts: [{
-                text: JSON.stringify({
-                  name: data.name,
-                  company: data.company,
-                  industry: data.industry,
-                  monthly_revenue: data.monthly_revenue,
-                  goals: data.goals,
-                })
-              }]
-            }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              responseSchema: {
-                type: "OBJECT",
-                properties: {
-                  score: {
-                    type: "STRING",
-                    enum: ["hot", "warm", "cold"]
-                  },
-                  reason: { type: "STRING" },
-                  conversation_starter: { type: "STRING" }
-                },
-                required: [
-                  "score",
-                  "reason",
-                  "conversation_starter"
-                ]
-              }
-            }
-          })
+            required: [
+              "score",
+              "reason",
+              "conversation_starter"
+            ]
+          }
         }
-      );
+      });
+
+      // Retry temporary Gemini errors up to 3 times.
+      let response: Response | undefined;
+      let lastFetchError: unknown;
+
+      for (let attempt = 0; attempt < 3; attempt++) {
+        response = undefined;
+
+        try {
+          response = await fetch(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": apiKey,
+              },
+              body: requestBody,
+            }
+          );
+
+          lastFetchError = undefined;
+
+          if (response.ok) {
+            break;
+          }
+
+          const retryable = [
+            408, 429, 500, 502, 503, 504
+          ].includes(response.status);
+
+          if (!retryable || attempt === 2) {
+            break;
+          }
+
+          console.warn(
+            `Gemini returned ${response.status}. Retry ${attempt + 1}/2`
+          );
+        } catch (error) {
+          lastFetchError = error;
+
+          if (attempt === 2) {
+            break;
+          }
+
+          console.warn(
+            `Gemini request failed. Retry ${attempt + 1}/2`
+          );
+        }
+
+        await new Promise((resolve) =>
+          setTimeout(resolve, 1000 * (2 ** attempt))
+        );
+      }
+
+      if (!response) {
+        throw new Error(
+          `Gemini request failed after retries: ${String(lastFetchError)}`
+        );
+      }
 
       if (!response.ok) {
-        throw new Error(`Gemini API error: ${response.status}`);
+        const details = await response.text();
+
+        throw new Error(
+          `Gemini API error: ${response.status} ${details.slice(0, 500)}`
+        );
       }
 
       const result = await response.json();
@@ -166,37 +240,77 @@ Be objective. Never invent information.`
       console.log("Gemini successfully scored lead:", leadId);
 
     } catch (aiError) {
-      console.error("AI scoring failed for lead:", leadId, aiError);
+      console.error(
+        "AI scoring failed for lead:",
+        leadId,
+        aiError
+      );
       // The lead remains saved even if AI scoring fails.
     }
 
     return { ok: true, id: leadId };
   });
 
-
+// VERIFY INBOX PIN
 export const verifyInboxPin = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ pin: z.string().max(10) }).parse(d))
+  .inputValidator((d) =>
+    z.object({ pin: z.string().max(10) }).parse(d)
+  )
   .handler(async ({ data }) => {
     const expected = process.env["INBOX_PIN"];
-    return { ok: !!expected && data.pin === expected };
+
+    return {
+      ok: !!expected && data.pin === expected,
+    };
   });
 
+// LOAD LEADS
 export const listLeads = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ pin: pinSchema }).parse(d))
+  .inputValidator((d) =>
+    z.object({ pin: pinSchema }).parse(d)
+  )
   .handler(async ({ data }) => {
     checkPin(data.pin);
+
     const db = await admin();
-    const { data: rows, error } = await db.from("leads").select(LEAD_COLUMNS).order("created_at", { ascending: false }).limit(1000);
-    if (error) { console.error("listLeads", error); throw new Error("Could not load leads"); }
+
+    const { data: rows, error } = await db
+      .from("leads")
+      .select(LEAD_COLUMNS)
+      .order("created_at", { ascending: false })
+      .limit(1000);
+
+    if (error) {
+      console.error("listLeads", error);
+      throw new Error("Could not load leads");
+    }
+
     return (rows ?? []) as Lead[];
   });
 
+// UPDATE LEAD STATUS
 export const updateLeadStatus = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ pin: pinSchema, id: z.string().uuid(), status: z.enum(LEAD_STATUSES) }).parse(d))
+  .inputValidator((d) =>
+    z.object({
+      pin: pinSchema,
+      id: z.string().uuid(),
+      status: z.enum(LEAD_STATUSES),
+    }).parse(d)
+  )
   .handler(async ({ data }) => {
     checkPin(data.pin);
+
     const db = await admin();
-    const { error } = await db.from("leads").update({ status: data.status }).eq("id", data.id);
-    if (error) { console.error("updateLeadStatus", error); throw new Error("Could not update lead"); }
+
+    const { error } = await db
+      .from("leads")
+      .update({ status: data.status })
+      .eq("id", data.id);
+
+    if (error) {
+      console.error("updateLeadStatus", error);
+      throw new Error("Could not update lead");
+    }
+
     return { ok: true };
   });

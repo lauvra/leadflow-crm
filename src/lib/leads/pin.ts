@@ -1,13 +1,12 @@
-/**
- * Temporary client-side PIN gate. Not real security: replace with a server-verified
- * check when the database is connected. PIN comes from VITE_INBOX_PIN (default 1234).
- */
-const SESSION_KEY = "leadflow.inbox.unlocked";
-export const expectedPin = () => (import.meta.env["VITE_INBOX_PIN"] as string | undefined) ?? "1234";
-export const isUnlocked = () => sessionStorage.getItem(SESSION_KEY) === "1";
-export const unlock = (pin: string) => {
-  const ok = pin === expectedPin();
-  if (ok) sessionStorage.setItem(SESSION_KEY, "1");
+import { verifyInboxPin } from "./leads.functions";
+
+/** The PIN is checked on the server (INBOX_PIN secret) for every inbox request; the browser only keeps it for this tab session. */
+const SESSION_KEY = "leadflow.inbox.pin";
+export const getPin = () => sessionStorage.getItem(SESSION_KEY) ?? "";
+export const isUnlocked = () => getPin().length === 4;
+export const unlock = async (pin: string) => {
+  const { ok } = await verifyInboxPin({ data: { pin } });
+  if (ok) sessionStorage.setItem(SESSION_KEY, pin);
   return ok;
 };
 export const lock = () => sessionStorage.removeItem(SESSION_KEY);

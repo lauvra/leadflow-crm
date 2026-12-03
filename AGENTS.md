@@ -30,6 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Project rules
-- Lead data goes through the `LeadRepository` interface in src/lib/leads/repository.ts; the browser adapter is temporary — replace it with a database adapter, not by touching UI. Why: keeps the UI independent of storage.
+- Lead data goes through the `LeadRepository` interface in src/lib/leads/repository.ts, backed by server functions in leads.functions.ts. Why: keeps the UI independent of storage.
+- `leads` table has RLS on with no policies; only server code (service role) touches it. Why: lead data is private and the inbox has no user accounts.
 - Lead field names mirror future table columns (snake_case) in src/lib/leads/types.ts. Why: 1:1 mapping when the database is connected.
-- The inbox PIN gate in src/lib/leads/pin.ts is client-only and must move server-side with the database. Why: a browser PIN is not real security.
+- Every inbox server function verifies the PIN against the INBOX_PIN secret. Why: the browser gate alone is not security.

@@ -10,6 +10,7 @@ import { leadRepository } from "@/lib/leads/repository";
 import { Logo } from "./Logo";
 import { LeadCard } from "./LeadCard";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 export function Inbox({ onLock }: { onLock: () => void }) {
   const [leads, setLeads] = useState<Lead[] | null>(null);
@@ -18,7 +19,7 @@ export function Inbox({ onLock }: { onLock: () => void }) {
   const [rating, setRating] = useState<string>("all");
   const [now, setNow] = useState(() => Date.now());
 
-  const load = () => leadRepository.list().then(setLeads);
+  const load = () => leadRepository.list().then(setLeads).catch(() => { toast.error("Could not load leads. Please unlock again."); onLock(); });
   useEffect(() => { void load(); const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
 
   const counts = useMemo(() => {
@@ -37,7 +38,8 @@ export function Inbox({ onLock }: { onLock: () => void }) {
 
   const changeStatus = async (id: string, s: LeadStatus) => {
     setLeads((prev) => prev?.map((l) => (l.id === id ? { ...l, status: s } : l)) ?? null);
-    await leadRepository.updateStatus(id, s);
+    try { await leadRepository.updateStatus(id, s); toast.success("Status updated"); }
+    catch { toast.error("Could not update status"); void load(); }
   };
 
   return (

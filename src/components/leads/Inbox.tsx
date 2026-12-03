@@ -52,10 +52,26 @@ export function Inbox({ onLock }: { onLock: () => void }) {
   }, [leads, q, status, rating]);
 
   const changeStatus = async (id: string, s: LeadStatus) => {
-    setLeads((prev) => prev?.map((l) => (l.id === id ? { ...l, status: s } : l)) ?? null);
-    try { await leadRepository.updateStatus(id, s); toast.success("Status updated"); }
-    catch { toast.error("Could not update status"); void load(); }
-  };
+  setLeads((prev) => prev?.map((l) => (l.id === id ? { ...l, status: s } : l)) ?? null);
+  try { await leadRepository.updateStatus(id, s); toast.success("Status updated"); }
+  catch { toast.error("Could not update status"); void load(); }
+};
+  const deleteLead = async (id: string) => {
+  const confirmed = window.confirm(
+    "Are you sure you want to permanently delete this lead? This cannot be undone."
+  );
+
+  if (!confirmed) return;
+
+  try {
+    await leadRepository.delete(id);
+    setLeads((prev) => prev?.filter((l) => l.id !== id) ?? null);
+    toast.success("Lead deleted");
+  } catch {
+    toast.error("Could not delete lead");
+    void load();
+  }
+};
 
   return (
     <div className="min-h-screen bg-secondary/40">
@@ -110,7 +126,17 @@ export function Inbox({ onLock }: { onLock: () => void }) {
               {leads.length > 0 && <Button variant="outline" size="sm" className="mt-4" onClick={() => { setQ(""); setStatus("all"); setRating("all"); }}>Clear filters</Button>}
             </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">{filtered.map((l) => <LeadCard key={l.id} lead={l} now={now} onStatusChange={(s) => void changeStatus(l.id, s)} />)}</div>
+            <div className="grid gap-4 md:grid-cols-2">
+              {filtered.map((l) => (
+            <LeadCard
+            key={l.id}
+            lead={l}
+            now={now}
+            onStatusChange={(s) => void changeStatus(l.id, s)}
+            onDelete={() => void deleteLead(l.id)}
+    />
+  ))}
+</div>
           )}
         </div>
       </main>

@@ -33,8 +33,6 @@ function publicClient() {
     },
   });
 }
-
-export const createLead = createServerFn({ method: "POST" })
   
 export const createLead = createServerFn({ method: "POST" })
   .inputValidator((d) => leadSchema.parse(d))

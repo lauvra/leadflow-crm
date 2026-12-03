@@ -7,24 +7,27 @@ import {
 } from "./leads.functions";
 import { getPin } from "./pin";
 
-/** Data access contract for leads. The UI only talks to this interface. */
+/** Data access contract for leads. */
 export interface LeadRepository {
   list(): Promise<Lead[]>;
   create(input: NewLead): Promise<void>;
   updateStatus(id: string, status: LeadStatus): Promise<void>;
-  delete(id: string): Promise<void>;
+  deleteWithPin(id: string, pin: string): Promise<void>;
 }
 
-/** Lovable Cloud adapter: all reads/writes go through server functions; inbox calls carry the PIN. */
+/** Lovable Cloud adapter. */
 export const leadRepository: LeadRepository = {
   list: () => listLeads({ data: { pin: getPin() } }),
+
   async create(input) {
     await createLead({ data: input as never });
   },
+
   async updateStatus(id, status) {
     await updateLeadStatus({ data: { pin: getPin(), id, status } });
   },
-  async delete(id) {
-    await deleteLead({ data: { pin: getPin(), id } });
+
+  async deleteWithPin(id, pin) {
+    await deleteLead({ data: { pin, id } });
   },
 };

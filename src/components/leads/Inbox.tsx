@@ -5,12 +5,13 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { AI_RATINGS, LEAD_STATUSES, RATING_LABELS, STATUS_LABELS, type Lead, type LeadStatus } from "@/lib/leads/types";
+import { AI_RATINGS, LEAD_STATUSES, RATING_LABELS, STATUS_LABELS, type Lead, type LeadStatus, toRating } from "@/lib/leads/types";
 import { leadRepository } from "@/lib/leads/repository";
 import { Logo } from "./Logo";
 import { LeadCard } from "./LeadCard";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 
 export function Inbox({ onLock }: { onLock: () => void }) {
   const [leads, setLeads] = useState<Lead[] | null>(null);
@@ -22,6 +23,20 @@ export function Inbox({ onLock }: { onLock: () => void }) {
   const load = () => leadRepository.list().then(setLeads).catch(() => { toast.error("Could not load leads. Please unlock again."); onLock(); });
   useEffect(() => { void load(); const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
 
+  // Live updates: the database rings a data-free "leads_changed" doorbell; we refetch through the PIN-protected server.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let subscribedOnce = false;
+    const refetchSoon = () => { clearTimeout(timer); timer = setTimeout(() => void load(), 300); };
+    const channel = supabase
+      .channel("leads-inbox")
+      .on("broadcast", { event: "leads_changed" }, refetchSoon)
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") { if (subscribedOnce) refetchSoon(); subscribedOnce = true; }
+      });
+    return () => { clearTimeout(timer); void supabase.removeChannel(channel); };
+  }, []);
+
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: leads?.length ?? 0 };
     for (const l of leads ?? []) c[l.status] = (c[l.status] ?? 0) + 1;
@@ -32,8 +47,8 @@ export function Inbox({ onLock }: { onLock: () => void }) {
     const term = q.trim().toLowerCase();
     return (leads ?? []).filter((l) =>
       (status === "all" || l.status === status) &&
-      (rating === "all" || (rating === "unrated" ? !l.ai_rating : l.ai_rating === rating)) &&
-      (!term || [l.full_name, l.company, l.email, l.phone, l.industry].some((v) => v.toLowerCase().includes(term))));
+      (rating === "all" || (rating === "unrated" ? !toRating(l.ai_score) : toRating(l.ai_score) === rating)) &&
+      (!term || [l.name, l.company, l.email, l.phone, l.industry].some((v) => v.toLowerCase().includes(term))));
   }, [leads, q, status, rating]);
 
   const changeStatus = async (id: string, s: LeadStatus) => {

@@ -26,13 +26,13 @@ export function LeadForm() {
   const [done, setDone] = useState<string | null>(null);
   const { register, control, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<LeadFormValues>({
     resolver: zodResolver(leadSchema),
-    defaultValues: { full_name: "", phone: "", email: "", company: "", goal: "" },
+    defaultValues: { name: "", phone: "", email: "", company: "", goals: "" },
   });
 
   const onSubmit = async (values: LeadFormValues) => {
     try {
       await leadRepository.create(values);
-      setDone(values.full_name.split(" ")[0] ?? values.full_name);
+      setDone(values.name.split(" ")[0] ?? values.name);
       reset();
     } catch {
       toast.error("Something went wrong. Please try again.");
@@ -52,8 +52,8 @@ export function LeadForm() {
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field id="full_name" label="Full name" error={errors.full_name?.message}>
-          <Input id="full_name" autoComplete="name" placeholder="Jane Doe" aria-invalid={!!errors.full_name} {...register("full_name")} />
+        <Field id="name" label="Full name" error={errors.name?.message}>
+          <Input id="name" autoComplete="name" placeholder="Jane Doe" aria-invalid={!!errors.name} {...register("name")} />
         </Field>
         <Field id="phone" label="Phone number" error={errors.phone?.message}>
           <Input id="phone" type="tel" autoComplete="tel" placeholder="+372 5555 5555" aria-invalid={!!errors.phone} {...register("phone")} />
@@ -81,8 +81,8 @@ export function LeadForm() {
           )} />
         </Field>
       </div>
-      <Field id="goal" label="What do you want to achieve?" error={errors.goal?.message}>
-        <Textarea id="goal" rows={4} placeholder="e.g. Double our inbound leads in the next 6 months" aria-invalid={!!errors.goal} {...register("goal")} />
+      <Field id="goals" label="What do you want to achieve?" error={errors.goals?.message}>
+        <Textarea id="goals" rows={4} placeholder="e.g. Double our inbound leads in the next 6 months" aria-invalid={!!errors.goals} {...register("goals")} />
       </Field>
       <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
         {isSubmitting ? <><Loader2 className="animate-spin" /> Sending…</> : "Get in touch"}

@@ -16,42 +16,57 @@ export type Database = {
     Tables: {
       leads: {
         Row: {
+          ai_conversation_starter: string | null
           ai_rating: string | null
+          ai_reason: string | null
+          ai_score: string | null
           company: string
           created_at: string
           email: string
           full_name: string
           goal: string
+          goals: string | null
           id: string
           industry: string
           monthly_revenue: string
+          name: string | null
           phone: string
           status: string
         }
         ComputedFields: never
         Insert: {
+          ai_conversation_starter?: string | null
           ai_rating?: string | null
+          ai_reason?: string | null
+          ai_score?: string | null
           company: string
           created_at?: string
           email: string
-          full_name: string
-          goal: string
+          full_name?: string
+          goal?: string
+          goals?: string | null
           id?: string
           industry: string
           monthly_revenue: string
+          name?: string | null
           phone: string
           status?: string
         }
         Update: {
+          ai_conversation_starter?: string | null
           ai_rating?: string | null
+          ai_reason?: string | null
+          ai_score?: string | null
           company?: string
           created_at?: string
           email?: string
           full_name?: string
           goal?: string
+          goals?: string | null
           id?: string
           industry?: string
           monthly_revenue?: string
+          name?: string | null
           phone?: string
           status?: string
         }

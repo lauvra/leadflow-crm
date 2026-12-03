@@ -31,6 +31,7 @@ use the editor.
 
 ## Project rules
 - Lead data goes through the `LeadRepository` interface in src/lib/leads/repository.ts, backed by server functions in leads.functions.ts. Why: keeps the UI independent of storage.
-- `leads` table has RLS on with no policies; only server code (service role) touches it. Why: lead data is private and the inbox has no user accounts.
+- `leads` RLS: anon may only INSERT (checked policy); all reads/updates use the service role in server functions after the PIN check. Why: lead data is private and the inbox has no user accounts.
+- Inbox live updates use a data-free public broadcast doorbell (topic leads-inbox) and refetch via the PIN-protected server function. Why: no user accounts to authorize private realtime topics, so no lead data goes over realtime.
 - Lead field names mirror future table columns (snake_case) in src/lib/leads/types.ts. Why: 1:1 mapping when the database is connected.
 - Every inbox server function verifies the PIN against the INBOX_PIN secret. Why: the browser gate alone is not security.
